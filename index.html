@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The answer it almost gave you</title>
+<meta name="claude:search" content="An experiment that runs a small AI language model on your own device and maps every answer it could have given to your question as a glowing 3D galaxy. It shows the answer you got, the opposite answer it almost gave, and how close the call was. Fly through the branching universes and click any star to read a sentence that almost existed.">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07080b;--panel:#0f1116;--ink:#eef0f4;--mute:#8b909b;--line:#232631;--acc:#ff4f00;--b1:#5ad1ff;--b2:#c58bff;--b3:#7cf29a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+.mono{font-family:"Geist Mono",monospace;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit}button{min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-weight:500;cursor:pointer}button[disabled]{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);min-height:100vh}
+.stage{position:relative;min-height:62vh;background:radial-gradient(ellipse at 50% 45%,#141a2c 0%,#07080b 65%)}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+.top{position:absolute;left:0;right:0;top:0;padding:22px 24px;pointer-events:none}
+.top h1{margin:0;font-weight:500;font-size:clamp(28px,4.4vw,48px);line-height:1.05;max-width:16ch}
+.top p{margin:10px 0 0;color:var(--mute);max-width:46ch}
+.tip{position:absolute;pointer-events:none;max-width:320px;background:rgba(15,17,22,.94);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;display:none}
+.tip b{display:block;font-weight:500;color:var(--acc);font-size:12px}
+.hint{position:absolute;left:24px;bottom:18px;color:var(--mute);font-size:13px;pointer-events:none}
+@media(max-width:900px){.app{grid-template-columns:1fr}.stage{min-height:70vh}}
+</style>
+<div class="app">
+<div class="stage">
+<canvas id="gl" aria-label="3D galaxy of possible answers"></canvas>
+<div class="top"><h1>The answer it almost gave you.</h1><p>A real AI model runs on your device and grows every answer it could have given. One of them is the one you'd normally see.</p></div>
+<div class="tip" id="tip"></div>
+<div class="hint" id="hint">Drag to orbit · scroll to zoom · hover a star</div>
+</div>
+
+<style>
+aside{background:var(--panel);border-left:1px solid var(--line);padding:22px;display:flex;flex-direction:column;gap:18px}
+@media(max-width:900px){aside{border-left:0;border-top:1px solid var(--line)}}
+label.l{font-size:13px;color:var(--mute);display:block;margin-bottom:6px}
+.q{display:flex;gap:8px}.q input{flex:1;min-height:44px;font-size:16px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#0a0c10;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips button{min-height:34px;padding:0 10px;font-size:13px;background:#191c24;color:var(--ink);border:1px solid var(--line);font-weight:400}
+.status{font-size:14px;color:var(--mute)}.prog{height:4px;background:#191c24;border-radius:2px;overflow:hidden;margin-top:8px}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.split{display:flex;height:34px;border-radius:8px;overflow:hidden;margin-top:6px}.split div{display:flex;align-items:center;padding:0 8px;font-size:13px;color:#07080b;white-space:nowrap;overflow:hidden;font-weight:500}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px}.card h3{margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:400}.card p{margin:0;font-size:17px}.card .pp{margin-top:6px;font-size:13px;color:var(--mute)}
+.card.said{border-color:var(--ink)}.card.almost{border-color:var(--acc)}.card.almost h3{color:var(--acc)}
+.big{font-size:clamp(30px,4vw,40px);font-weight:500;line-height:1}
+.list{display:grid;gap:6px;font-size:14px;max-height:260px;overflow:auto}.list div{display:grid;grid-template-columns:54px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer}.list div:hover{color:var(--acc)}
+.foot{font-size:12px;color:var(--mute);margin-top:auto}.foot a{color:var(--ink)}
+.err{color:var(--acc)}
+</style>
+<aside>
+<div>
+<label class="l" for="prompt">Ask something it could answer either way</label>
+<div class="q"><input id="prompt" value="Is it safe to swim right after eating?" maxlength="160"><button id="go">Grow</button></div>
+<div class="chips" id="chips"></div>
+</div>
+<div><div class="status" id="status">Loading the model onto your device…</div><div class="prog"><i id="bar"></i></div></div>
+<div id="result" hidden>
+<div><span class="l" style="font-size:13px;color:var(--mute)">How its first word split</span><div class="split" id="split"></div></div>
+<div class="card said" style="margin-top:16px"><h3>What it told you</h3><p id="said"></p><div class="pp mono" id="saidp"></div></div>
+<div class="card almost" style="margin-top:10px"><h3>What it almost told you</h3><p id="almost"></p><div class="pp mono" id="almostp"></div></div>
+<div class="card almost" id="oppc" style="margin-top:10px" hidden><h3>It even had the opposite ready</h3><p id="opp"></p><div class="pp mono" id="oppp"></div></div>
+<div style="margin-top:16px"><div class="big mono" id="odds"></div><div class="status" id="oddsl"></div></div>
+<div style="margin-top:16px"><span class="l">All universes, most likely first · click to fly there</span><div class="list" id="list"></div></div>
+</div>
+<div class="foot">Runs SmolLM2-360M-Instruct entirely in your browser with WebGPU (about 270 MB, downloaded once). Probabilities are the model's own for the branching words; endings follow its top choice. Built by <a href="https://x.com/3aqlAI">@3aqlAI</a>.</div>
+</aside>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script type="module">
+{
+const $=i=>document.getElementById(i);
+const PRESETS=["Is coffee good for you?","Will AI take my job?","Is it safe to swim right after eating?","Should I quit my job to start a company?","Is the universe infinite?","Is a hot dog a sandwich?"];
+$("chips").innerHTML=PRESETS.map(p=>`<button type="button">${p}</button>`).join("");
+$("chips").addEventListener("click",e=>{if(e.target.tagName==="BUTTON"){$("prompt").value=e.target.textContent;run()}});
+const K=3,D=4,CONT=22,MODEL="HuggingFaceTB/SmolLM2-360M-Instruct";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const status=(t,p)=>{$("status").textContent=t;if(p!=null)$("bar").style.width=Math.round(p*100)+"%"};
+
+/* ---------- 3D scene ---------- */
+const canvas=$("gl"),renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(55,1,.1,500);cam.position.set(0,8,34);
+const ctl=new THREE.OrbitControls(cam,canvas);ctl.enableDamping=true;ctl.autoRotate=!matchMedia("(prefers-reduced-motion:reduce)").matches;ctl.autoRotateSpeed=.6;
+const COLS=[0x5ad1ff,0xc58bff,0x7cf29a],ACC=0xff4f00;
+function dot(){const c=document.createElement("canvas");c.width=c.height=64;const g=c.getContext("2d"),r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,"rgba(255,255,255,1)");r.addColorStop(.25,"rgba(255,255,255,.8)");r.addColorStop(1,"rgba(255,255,255,0)");g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)}
+const TEX=dot();
+// background dust
+{const n=1500,p=new Float32Array(n*3);for(let i=0;i<n*3;i++)p[i]=(Math.random()-.5)*160;const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(p,3));scene.add(new THREE.Points(g,new THREE.PointsMaterial({size:.35,map:TEX,transparent:true,opacity:.35,depthWrite:false,color:0x8fa3c8})))}
+let group=new THREE.Group();scene.add(group);let pick=[],pickPts=null;
+function resize(){const r=canvas.parentElement.getBoundingClientRect();renderer.setSize(r.width,r.height,false);cam.aspect=r.width/r.height;cam.updateProjectionMatrix()}
+const ro=new ResizeObserver(resize);ro.observe(canvas.parentElement);resize();
+let fly=null;
+(function loop(){requestAnimationFrame(loop);if(fly){cam.position.lerp(fly.p,.06);ctl.target.lerp(fly.t,.08);if(cam.position.distanceTo(fly.p)<.2)fly=null}ctl.update();renderer.render(scene,cam)})();
+
+/* tree layout: leaves get evenly spread directions, parents sit at the mean of their children */
+function layout(root){const leaves=[];(function walk(n){if(!n.kids.length)leaves.push(n);n.kids.forEach(walk)})(root);
+ const N=leaves.length,gold=Math.PI*(3-Math.sqrt(5));
+ leaves.forEach((l,i)=>{const y=1-(i+.5)/N*2,r=Math.sqrt(1-y*y),th=gold*i;l.dir=new THREE.Vector3(Math.cos(th)*r,y*.75,Math.sin(th)*r).normalize()});
+ (function up(n){if(n.kids.length){n.dir=new THREE.Vector3();n.kids.forEach(k=>{up(k);n.dir.add(k.dir)});n.dir.normalize()}})(root);
+ (function pos(n,d){n.pos=d===0?new THREE.Vector3():n.dir.clone().multiplyScalar(d*3.2+(n.kids.length?0:2.4));n.kids.forEach(k=>pos(k,d+1))})(root,0)}
+function draw(root,greedy){scene.remove(group);group=new THREE.Group();scene.add(group);pick=[];
+ layout(root);const pts=[],cols=[],sizes=[],lp=[],lc=[];
+ const onPath=new Set();let g=greedy;while(g){onPath.add(g);g=g.parent}
+ (function walk(n){const c=new THREE.Color(onPath.has(n)?ACC:(n.depth===0?0xffffff:COLS[n.fam%3]));
+  const b=n.depth===0?1:Math.max(.18,Math.pow(n.p,.35));
+  pts.push(n.pos.x,n.pos.y,n.pos.z);cols.push(c.r*b,c.g*b,c.b*b);pick.push(n);
+  n.kids.forEach(k=>{const kc=new THREE.Color(onPath.has(k)?ACC:COLS[k.fam%3]),a=Math.max(.08,Math.pow(k.p,.4));lp.push(n.pos.x,n.pos.y,n.pos.z,k.pos.x,k.pos.y,k.pos.z);lc.push(kc.r*a,kc.g*a,kc.b*a,kc.r*a,kc.g*a,kc.b*a);walk(k)})})(root);
+ const lg=new THREE.BufferGeometry();lg.setAttribute("position",new THREE.Float32BufferAttribute(lp,3));lg.setAttribute("color",new THREE.Float32BufferAttribute(lc,3));
+ group.add(new THREE.LineSegments(lg,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false})));
+ const pg=new THREE.BufferGeometry();pg.setAttribute("position",new THREE.Float32BufferAttribute(pts,3));pg.setAttribute("color",new THREE.Float32BufferAttribute(cols,3));
+ pickPts=new THREE.Points(pg,new THREE.PointsMaterial({size:1.5,map:TEX,vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));group.add(pickPts)}
+const ray=new THREE.Raycaster();ray.params.Points.threshold=.6;const mouse=new THREE.Vector2();
+function hit(e){if(!pickPts)return null;const r=canvas.getBoundingClientRect();mouse.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mouse,cam);const h=ray.intersectObject(pickPts)[0];return h?pick[h.index]:null}
+canvas.addEventListener("pointermove",e=>{const n=hit(e),t=$("tip");if(!n||n.depth===0){t.style.display="none";return}
+ const r=canvas.getBoundingClientRect();t.style.display="block";t.style.left=Math.min(e.clientX-r.left+14,r.width-330)+"px";t.style.top=(e.clientY-r.top+14)+"px";
+ t.innerHTML=`<b class="mono">${(n.p*100).toFixed(n.p<.01?2:1)}% likely</b>${esc(n.kids.length?n.text+" …":n.sentence)}`});
+canvas.addEventListener("pointerleave",()=>$("tip").style.display="none");
+function flyTo(n){fly={t:n.pos.clone(),p:n.pos.clone().add(n.pos.clone().normalize().multiplyScalar(7)).add(new THREE.Vector3(0,2,0))};ctl.autoRotate=false}
+canvas.addEventListener("click",e=>{const n=hit(e);if(n&&n.depth)flyTo(n)});
+
+/* ---------- model ---------- */
+let T,tok,mdl,busy=false;
+async function load(){
+ if(!navigator.gpu){status("This needs WebGPU: use Chrome or Edge on a laptop or desktop.",0);$("status").classList.add("err");return false}
+ T=await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1");
+ const seen={};const cb=x=>{if(x.status==="progress"&&x.total){seen[x.file]=[x.loaded,x.total];let a=0,b=0;for(const k in seen){a+=seen[k][0];b+=seen[k][1]}status(`Downloading the model to your device… ${(a/1e6).toFixed(0)} / ${(b/1e6).toFixed(0)} MB`,a/b*.9)}};
+ tok=await T.AutoTokenizer.from_pretrained(MODEL,{progress_callback:cb});
+ mdl=await T.AutoModelForCausalLM.from_pretrained(MODEL,{device:"webgpu",dtype:"q4f16",progress_callback:cb});
+ return true}
+const toTensor=rows=>{const B=rows.length,L=rows[0].length;return{input_ids:new T.Tensor("int64",BigInt64Array.from(rows.flat().map(BigInt)),[B,L]),attention_mask:new T.Tensor("int64",new BigInt64Array(B*L).fill(1n),[B,L])}};
+async function topK(rows){const out=[];for(let i=0;i<rows.length;i+=8){const chunk=rows.slice(i,i+8),o=await mdl(toTensor(chunk)),[B,L,V]=o.logits.dims,d=await o.logits.data;
+ for(let b=0;b<B;b++){const off=(b*L+L-1)*V;let mx=-1e30;for(let v=0;v<V;v++){const x=+d[off+v];if(x>mx)mx=x}let s=0;const best=[];
+  for(let v=0;v<V;v++){const e=Math.exp(+d[off+v]-mx);s+=e;if(best.length<K||e>best[K-1][1]){best.push([v,e]);best.sort((a,c)=>c[1]-a[1]);if(best.length>K)best.pop()}}
+  out.push(best.map(([v,e])=>[v,e/s]))}}return out}
+async function cont(rows){const out=[];for(let i=0;i<rows.length;i+=27){const chunk=rows.slice(i,i+27),g=await mdl.generate({...toTensor(chunk),max_new_tokens:CONT,do_sample:false}),L=chunk[0].length,W=g.dims[1],d=await g.data;
+ for(let b=0;b<chunk.length;b++){const ids=[];for(let j=L;j<W;j++){const id=Number(d[b*W+j]);if(isStop(id))break;ids.push(id)}out.push(ids)}}return out}
+const stopCache=new Map();function isStop(id){if(!stopCache.has(id))stopCache.set(id,id===tok.eos_token_id||/^<\|/.test(tok.decode([id])));return stopCache.get(id)}
+const clean=s=>{s=s.replace(/\s+/g," ").trim();const m=s.match(/^.*?[.!?](\s|$)/);return (m?m[0]:s).trim()};
+
+async function run(){if(busy||!mdl)return;busy=true;$("go").disabled=true;$("result").hidden=true;
+ const q=$("prompt").value.trim()||PRESETS[0];
+ const base=Array.from((await tok(tok.apply_chat_template([{role:"system",content:"Answer in one short sentence."},{role:"user",content:q}],{tokenize:false,add_generation_prompt:true}))).input_ids.data).map(Number);
+ const root={depth:0,p:1,ids:[],kids:[],text:"",fam:0};let level=[root];
+ for(let d=1;d<=D;d++){status(`Splitting universes · level ${d} of ${D}`,(d-1)/(D+1));
+  const tk=await topK(level.map(n=>base.concat(n.ids)));const next=[];
+  level.forEach((n,i)=>tk[i].forEach(([v,p],j)=>{const k={depth:d,parent:n,ids:n.ids.concat(v),p:n.p*p,step:p,kids:[],fam:d===1?j:n.fam};k.text=tok.decode(k.ids,{skip_special_tokens:true}).trim();n.kids.push(k);next.push(k)}));
+  level=next;draw(root,null)}
+ status("Letting every universe finish its sentence",D/(D+1));
+ const ends=await cont(level.map(n=>base.concat(n.ids)));
+ level.forEach((n,i)=>{n.sentence=clean(tok.decode(n.ids.concat(ends[i]),{skip_special_tokens:true}))||n.text});
+ let g=root;while(g.kids.length)g=g.kids.reduce((a,b)=>b.step>a.step?b:a);
+ draw(root,g);ctl.autoRotate=!matchMedia("(prefers-reduced-motion:reduce)").matches;
+ // first-word split
+ const tot=root.kids.reduce((a,k)=>a+k.p,0),other=Math.max(0,1-tot);
+ const fw=k=>{const best=level.filter(n=>n.fam===k.fam).sort((a,b)=>b.p-a.p)[0];return ((best?best.sentence:k.text).match(/^[^\s,.!?]+/)||[k.text])[0]};
+ $("split").innerHTML=root.kids.map(k=>`<div style="width:${k.p*100}%;background:#${COLS[k.fam%3].toString(16).padStart(6,"0")}" title="${esc(fw(k))}">${esc(fw(k))} ${(k.p*100).toFixed(0)}%</div>`).join("")+(other>.01?`<div style="width:${other*100}%;background:#2a2e3a;color:var(--mute)">other ${(other*100).toFixed(0)}%</div>`:"");
+ // the almost answer: best leaf from a different first-word family whose sentence differs most
+ const norm=s=>s.toLowerCase().replace(/[^a-z0-9 ]/g,"").trim(),qn=norm(q);
+ level.forEach(n=>{n.junk=n.ids.some(isStop)||norm(n.sentence)===qn||norm(n.sentence).length<2});
+ const real=level.filter(n=>!n.junk);
+ const gFam=g.fam,alt=real.filter(n=>n.fam!==gFam&&n.sentence!==g.sentence).sort((a,b)=>b.p-a.p)[0]||real.filter(n=>n!==g&&n.sentence!==g.sentence).sort((a,b)=>b.p-a.p)[0]||g;
+ $("said").textContent=g.sentence;$("saidp").textContent=`this exact path: ${(g.p*100).toFixed(1)}% · first word "${g.parent?firstOf(g).text:""}" ${(firstOf(g).p*100).toFixed(0)}%`;
+ $("almost").textContent=alt.sentence;$("almostp").textContent=`this exact path: ${(alt.p*100).toFixed(1)}% · first word "${firstOf(alt).text}" ${(firstOf(alt).p*100).toFixed(0)}%`;
+ const pol=s=>/^yes\b/i.test(s)?1:/^no\b/i.test(s)?-1:/\b(not|isn't|aren't|won't|shouldn't|can't|never)\b/i.test(s)?-.5:0;
+ const gp=pol(g.sentence),opp=gp?real.filter(n=>pol(n.sentence)*gp<0).sort((a,b)=>b.p-a.p)[0]:null;
+ if(opp&&opp!==alt){$("oppc").hidden=false;$("opp").textContent=opp.sentence;$("oppp").textContent=`this exact path: ${(opp.p*100).toFixed(2)}% · it would have said this about 1 in ${Math.max(2,Math.round(1/opp.p))} times`}else $("oppc").hidden=true;
+ const away=1-firstOf(g).p;$("odds").textContent=(away*100).toFixed(0)+"%";$("oddsl").textContent=`chance its very first word would have been something else. You only ever see one roll.`;
+ $("list").innerHTML=real.slice().sort((a,b)=>b.p-a.p).map((n,i)=>`<div data-i="${level.indexOf(n)}"><span class="mono" style="color:${n===g?"var(--acc)":"var(--mute)"}">${(n.p*100).toFixed(n.p<.01?2:1)}%</span><span>${esc(n.sentence)}</span></div>`).join("");
+ $("list").onclick=e=>{const r=e.target.closest("[data-i]");if(r)flyTo(level[+r.dataset.i])};
+ $("result").hidden=false;status(`${level.length} universes grown on your device. The orange path is the one you'd normally see.`,1);
+ busy=false;$("go").disabled=false}
+function firstOf(n){while(n.depth>1)n=n.parent;return n}
+$("go").addEventListener("click",run);$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter")run()});
+load().then(ok=>{if(ok){status("Model ready. Pick a question or ask your own.",1);run()}}).catch(e=>{status("Couldn't start the model: "+e.message);$("status").classList.add("err")});
+}
+</script>
+</body>
+</html>
